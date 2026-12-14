@@ -3,8 +3,7 @@ import {browser} from "wxt/browser";
 import {FreeGame} from "@/entrypoints/types/freeGame.ts";
 import {Platforms} from "@/entrypoints/enums/platforms.ts";
 import {FreeGamesResponse} from "@/entrypoints/types/freeGamesResponse.ts";
-import {getStorageItem, setStorageItem} from "@/entrypoints/hooks/useStorage.ts";
-import {STEAM_F2P_KEY} from "@/entrypoints/utils/steamGames.ts";
+import {setStorageItem} from "@/entrypoints/hooks/useStorage.ts";
 import {closeCurrentTab, onClaimMessage} from "@/entrypoints/utils/contentMessaging.ts";
 import {detectAndRecordLoginState} from "@/entrypoints/utils/loginState.ts";
 import {MessageRequest} from "@/entrypoints/types/messageRequest.ts";
@@ -153,102 +152,22 @@ export default defineContentScript({
                 return;
             }
             const buyOptions = await waitForAllElements(document, "div.game_area_purchase_game");
-            // Fork: with free-to-play claiming on, a package that isn't a -100%
-            // offer is tried too. Only Steam's free-license form is ever sent
-            // (see addFreeLicenseInMainWorld), so a paid package can't be bought.
-            const f2pEnabled = (await getStorageItem<boolean>(STEAM_F2P_KEY)) === true;
-            if (!buyOptions && !f2pEnabled) {
+            if (!buyOptions) {
                 await closeCurrentTab();
                 return;
             }
 
-            let isSent = false;
-            for (const buyOption of buyOptions ?? []) {
-                if (buyOption && (isCurrentGameFree(buyOption) || f2pEnabled)) {
+            for (const buyOption of buyOptions) {
+                if (buyOption && isCurrentGameFree(buyOption)) {
                     // Find the "Add to Account" anchor
                     const anchor = await waitForElement(buyOption, "div.btn_addtocart a");
                     if (!anchor) continue;
 
-                    const outcome = await addFreeGame((anchor as HTMLAnchorElement).getAttribute("href") || "", f2pEnabled && !isCurrentGameFree(buyOption));
-                    if (outcome === "sent") isSent = true;
-                    if (outcome === "sent" || !f2pEnabled) break;
+                    await addFreeGame((anchor as HTMLAnchorElement).getAttribute("href") || "");
+                    break;
                 }
             }
-            // Fork: Steam's free-to-play pages may not offer the same button, so
-            // the free packages are looked up and added directly, and the result
-            // is checked against the account's library.
-            if (f2pEnabled && !isSent) await claimFreeToPlay();
             await closeCurrentTab();
-        }
-
-        // Fork: adds a free-to-play game by its free package. The packages come
-        // from the page's own forms and from Steam's appdetails; each is sent to
-        // Steam's free-license address, and the claim only counts once the
-        // account's library lists the app.
-        async function claimFreeToPlay() {
-            const appId = Number(location.pathname.match(/\/app\/(\d+)/)?.[1]);
-            const notes: string[] = [];
-            const isOwned = async (): Promise<boolean | null> => {
-                try {
-                    const response = await fetch("/dynamicstore/userdata/", { credentials: "same-origin" });
-                    const data = await response.json();
-                    return Array.isArray(data?.rgOwnedApps) ? data.rgOwnedApps.includes(appId) : null;
-                } catch {
-                    return null;
-                }
-            };
-            if (!appId) {
-                await reportHealth("changed", "free-to-play: no app id in the address");
-                return;
-            }
-            if (await isOwned() === true) {
-                await reportHealth();
-                return;
-            }
-            const subIds = new Set<number>();
-            document.querySelectorAll('form[action*="/freelicense/"]').forEach((form) => {
-                const match = (form.getAttribute("name") ?? "").match(/add_to_cart_(\d+)/);
-                if (match) subIds.add(Number(match[1]));
-            });
-            notes.push(`forms ${subIds.size}`);
-            try {
-                const response = await fetch(`/api/appdetails?appids=${appId}&filters=package_groups`, { credentials: "same-origin" });
-                const data = await response.json();
-                const groups = data?.[appId]?.data?.package_groups ?? [];
-                notes.push(`appdetails success=${String(data?.[appId]?.success)}, groups=${groups.length}`);
-                for (const group of groups) {
-                    for (const sub of group?.subs ?? []) {
-                        if (sub?.is_free_license === true || sub?.price_in_cents_with_discount === 0) subIds.add(Number(sub.packageid));
-                    }
-                }
-                notes.push(`free packages ${subIds.size}`);
-            } catch {
-                notes.push("appdetails failed");
-            }
-            // A free-to-play game with no free package has nothing to add. That is
-            // not a store change, so it is skipped without a "changed" report.
-            if (subIds.size === 0) return;
-            const sessionId = document.cookie.match(/(?:^|;\s*)sessionid=([^;]+)/)?.[1] ?? "";
-            if (!sessionId) notes.push("no session cookie");
-            for (const subId of subIds) {
-                if (!sessionId || !Number.isInteger(subId) || subId <= 0) continue;
-                try {
-                    const body = new URLSearchParams({ action: "add_to_cart", sessionid: sessionId, subid: String(subId) });
-                    const response = await fetch(`/freelicense/addfreelicense/${subId}`, { method: "POST", body, credentials: "same-origin" });
-                    notes.push(`sub ${subId} -> ${response.status}`);
-                } catch {
-                    notes.push(`sub ${subId} failed`);
-                    continue;
-                }
-                await new Promise((resolve) => setTimeout(resolve, 2500));
-                if (await isOwned() === true) {
-                    await incrementCounter();
-                    await reportHealth(undefined, `free-to-play added (${notes.join(", ")})`);
-                    return;
-                }
-            }
-            // Packages were found but none landed in the library: a real miss.
-            await reportHealth("changed", `free-to-play not added (${notes.join(", ")})`);
         }
 
         // Steam's age check stands where the game's page should be (#116, see
@@ -295,11 +214,11 @@ export default defineContentScript({
         // form and navigates; this tab would close before Steam answered and
         // cancel it. The background sends that form instead and answers once
         // Steam has (see steamFreeLicense.ts), so the tab closes after that.
-        async function addFreeGame(href: string, quiet: boolean = false): Promise<string> {
+        async function addFreeGame(href: string) {
             const match = href.match(/^javascript:\s*addToCart\(\s*(\d+)\s*\)\s*;?\s*$/i);
             if (!match) {
-                if (!quiet) await reportHealth("changed", "Add to Account is no addToCart link");
-                return "no-form";
+                await reportHealth("changed", "Add to Account is no addToCart link");
+                return;
             }
             let answer: unknown;
             try {
@@ -316,12 +235,11 @@ export default defineContentScript({
                 await incrementCounter();
                 await reportHealth();
             } else if (outcome === "no-form") {
-                if (!quiet) await reportHealth("changed", "no free-license form for Add to Account");
+                await reportHealth("changed", "no free-license form for Add to Account");
             } else if (outcome === "failed") {
                 await reportHealth("network", "Steam didn't answer Add to Account");
             }
             // "signed-out": the page's header has recorded that already.
-            return outcome;
         }
 
         // The claim's outcome for the popup's health and the activity log.

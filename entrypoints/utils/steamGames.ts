@@ -9,15 +9,6 @@ export const STEAM_CLAIM_ATTEMPTS_KEY = "steamClaimAttempts";
 export const STEAM_GAMES_URL =
     "https://store.steampowered.com/search/?sort_by=Price_ASC&maxprice=free&category1=998&specials=1&ndl=1";
 
-// Fork: optional claiming of Steam's always-free (free-to-play) games.
-// Off by default; a cap per run keeps the library from being flooded.
-export const STEAM_F2P_KEY = "steamFreeToPlay";
-export const STEAM_F2P_PAGES = 16;
-export const STEAM_F2P_PER_RUN = 10;
-export function steamFreeToPlayUrl(page: number): string {
-    return `https://store.steampowered.com/search/?maxprice=free&category1=998&ndl=1&page=${page}`;
-}
-
 // Fork: the read-only "what's popular / newest free to play" menu. Same result
 // rows as above, only the ordering differs (Steam's top sellers filter, and
 // newest release first).

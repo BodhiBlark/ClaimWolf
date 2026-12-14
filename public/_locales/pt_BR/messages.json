@@ -752,20 +752,6 @@
     "message": "Como funciona",
     "description": "Link on the welcome card to the setup page on the website. Shares a row with the buttons: keep it short."
   },
-  "steamF2pSwitch": {
-    "message": "Também resgatar jogos free-to-play",
-    "description": "Settings, under Steam: label of the switch that also claims free-to-play games."
-  },
-  "steamF2pHint": {
-    "message": "Adiciona à biblioteca os jogos sempre gratuitos da Steam que você ainda não tem, até $COUNT$ por verificação.",
-    "description": "Hint under the free-to-play switch. $COUNT$ is the maximum number of games added per check.",
-    "placeholders": {
-      "count": {
-        "content": "$1",
-        "example": "10"
-      }
-    }
-  },
   "frequencyEveryMinute": {
     "message": "A cada minuto"
   },

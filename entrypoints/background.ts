@@ -12,15 +12,11 @@ import {
   parseSteamFreeGames,
   parseSteamLoginState,
   STEAM_CLAIM_ATTEMPTS_KEY,
-  STEAM_F2P_KEY,
-  STEAM_F2P_PAGES,
-  STEAM_F2P_PER_RUN,
   STEAM_DISCOVER_LIMIT,
   STEAM_GAMES_URL,
   steamDiscoverUrl,
   STEAM_DISCOVER_PAGES,
   SteamDiscoverKind,
-  steamFreeToPlayUrl,
 } from "@/entrypoints/utils/steamGames.ts";
 import {
   addFreeLicenseInMainWorld,
@@ -1556,15 +1552,13 @@ export const background = {
     // here isn't proof. A real Steam tab records that.
     if (parseSteamLoginState(html) === true) await recordLoginState(Platforms.Steam, true);
 
-    const parsedOffers = parseSteamFreeGames(html);
-    const f2pEnabled = (await getStorageItem<boolean>(STEAM_F2P_KEY)) === true;
+    const parsed = parseSteamFreeGames(html);
     // The result list is there but empty: nothing is free now, so the last
     // giveaway is over and leaves the popup.
-    if (!parsedOffers && !f2pEnabled) {
+    if (!parsed) {
       await setStorageItem("steamGames", []);
       return;
     }
-    const parsed = parsedOffers ?? [];
     const currFreeGames: FreeGame[] = await getStorageItem("steamGames") || [];
     const owned = await this.loadSteamOwnedApps();
     // Without an answer the last known marks stand, rather than every game
@@ -1572,11 +1566,6 @@ export const background = {
     const gamesArr = owned
         ? markSteamOwned(parsed, owned)
         : parsed.map((game) => currFreeGames.some((g) => g?.link === game.link && g.claimed) ? { ...game, claimed: true } : game);
-    // Fork: free-to-play games the account doesn't own yet, up to a cap per run.
-    // Needs the ownership answer: without it every game would look unowned.
-    if (f2pEnabled && owned) {
-      gamesArr.push(...await this.loadSteamFreeToPlay(owned, new Set(gamesArr.map((g) => g.link))));
-    }
 
     // The whole current list, so the popup's in-library marks stay current
     // on runs that find nothing new.
@@ -1615,37 +1604,6 @@ export const background = {
     // steam.content.ts). A record from before a "Claim now" may be out of date,
     // and its first tab takes a few seconds to correct it: not a reason to stop.
     if (toClaim.length > 0) await this.claimGames(toClaim, async () => wasSignedOut || !(await isSignedOut()));
-  },
-
-  // Fork: the first pages of Steam's free games, minus what the account owns
-  // and what is already listed. Never throws: a failed page only shortens the list.
-  async loadSteamFreeToPlay(owned: ReadonlySet<number>, listed: ReadonlySet<string>): Promise<FreeGame[]> {
-    const found: FreeGame[] = [];
-    const seen = new Set<string>();
-    let scanned = 0;
-    let pagesRead = 0;
-    for (let page = 1; page <= STEAM_F2P_PAGES && found.length < STEAM_F2P_PER_RUN; page++) {
-      try {
-        const response = assertStoreOk(await this.fetchStore(steamFreeToPlayUrl(page), { credentials: "include" }), "Steam's free-to-play list");
-        const games = parseSteamFreeGames(await response.text()) ?? [];
-        pagesRead++;
-        // A page that adds nothing new: the list ended, or Steam ignored the page number.
-        const fresh = games.filter((g) => !seen.has(g.link));
-        if (fresh.length === 0) break;
-        for (const game of markSteamOwned(fresh, owned)) {
-          seen.add(game.link);
-          scanned++;
-          if (game.claimed || listed.has(game.link)) continue;
-          found.push(game);
-          if (found.length >= STEAM_F2P_PER_RUN) break;
-        }
-      } catch (e) {
-        console.warn("Steam's free-to-play list failed:", e);
-        break;
-      }
-    }
-    await logActivity(`${Platforms.Steam} free-to-play: ${scanned} games looked at in ${pagesRead} pages, ${found.length} not on the account yet`);
-    return found;
   },
 
   // Fork: the list for the popup's discover menu. Read-only: nothing is claimed.

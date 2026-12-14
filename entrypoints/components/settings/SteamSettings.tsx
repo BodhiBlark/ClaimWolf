@@ -1,7 +1,6 @@
 import Checkbox from "@/entrypoints/components/Checkbox.tsx";
 import LoginStatus from "@/entrypoints/components/LoginStatus.tsx";
 import HealthStatus from "@/entrypoints/components/HealthStatus.tsx";
-import SteamF2pSwitch from "@/entrypoints/components/SteamF2pSwitch.tsx";
 import ReviewThreshold from "@/entrypoints/components/ReviewThreshold.tsx";
 import { useStorage, useStorageValue } from "@/entrypoints/hooks/useStorage.ts";
 import { LOGIN_STATE_KEYS, LoginState } from "@/entrypoints/utils/loginState.ts";
@@ -22,7 +21,6 @@ function SteamSettings() {
             {steamCheck && (
                 <div className="sub-options">
                     <ReviewThreshold value={minPositivePercent} onChange={setMinPositivePercent}/>
-                    <SteamF2pSwitch/>
                 </div>
             )}
         </div>

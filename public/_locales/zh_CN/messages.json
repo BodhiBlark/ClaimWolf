@@ -752,20 +752,6 @@
     "message": "运作方式",
     "description": "Link on the welcome card to the setup page on the website. Shares a row with the buttons: keep it short."
   },
-  "steamF2pSwitch": {
-    "message": "Also claim free-to-play games",
-    "description": "Settings, under Steam: label of the switch that also claims free-to-play games."
-  },
-  "steamF2pHint": {
-    "message": "Adds Steam's always-free games you don't own yet to your library, up to $COUNT$ per check.",
-    "description": "Hint under the free-to-play switch. $COUNT$ is the maximum number of games added per check.",
-    "placeholders": {
-      "count": {
-        "content": "$1",
-        "example": "10"
-      }
-    }
-  },
   "frequencyEveryMinute": {
     "message": "Every minute"
   },
