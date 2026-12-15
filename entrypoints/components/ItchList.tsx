@@ -3,6 +3,7 @@ import {useStorageValue} from "@/entrypoints/hooks/useStorage.ts";
 import {useOptionalAccess} from "@/entrypoints/hooks/useOptionalAccess.ts";
 import type {ItchGame} from "@/entrypoints/utils/itchSales.ts";
 import {formatLocale, t} from "@/entrypoints/utils/i18n.ts";
+import {CardImage} from "@/entrypoints/components/GameCard.tsx";
 
 // Fork: itch.io's 100% off games on the Free Games tab. Each opens its page,
 // where the user claims it.
@@ -35,6 +36,7 @@ function ItchList() {
                     {games.map((game) => (
                         <div className="game-card" key={game.link}>
                             <a className="game-link" href={game.link} target="_blank" rel="noopener noreferrer">
+                                <CardImage key={game.img} img={game.img ?? ""}/>
                                 <div className="game-body">
                                     <p className="game-title">{game.title}</p>
                                     <p className="game-meta">
