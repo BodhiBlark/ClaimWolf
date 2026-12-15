@@ -15,6 +15,8 @@ import {
   STEAM_DISCOVER_LIMIT,
   STEAM_GAMES_URL,
   steamDiscoverUrl,
+  steamDiscoverResultsUrl,
+  parseSteamResultsJson,
   STEAM_DISCOVER_PAGES,
   SteamDiscoverKind,
 } from "@/entrypoints/utils/steamGames.ts";
@@ -1612,23 +1614,49 @@ export const background = {
     // By link, so a game Steam moves between pages isn't listed twice.
     const found = new Map<string, FreeGame>();
     let owned: Set<number> | null = null;
-    for (let page = 1; page <= STEAM_DISCOVER_PAGES && found.size < STEAM_DISCOVER_LIMIT; page++) {
+    let readAny = false;
+    const add = async (games: FreeGame[]) => {
+      if (owned === null) owned = await this.loadSteamOwnedApps();
+      for (const { claimed, ...game } of markSteamOwned(games, owned ?? new Set())) {
+        if (!claimed) found.set(game.link, game);
+      }
+    };
+
+    // First choice: Steam's results endpoint, which honours the offset.
+    const batch = 100;
+    for (let start = 0; start < batch * STEAM_DISCOVER_PAGES && found.size < STEAM_DISCOVER_LIMIT; start += batch) {
       try {
-        const response = assertStoreOk(await this.fetchStore(steamDiscoverUrl(kind, page), { credentials: "include" }), "Steam's discover list");
-        const games = parseSteamFreeGames(await response.text());
-        if (!games) {
+        const response = assertStoreOk(await this.fetchStore(steamDiscoverResultsUrl(kind, start, batch), { credentials: "include" }), "Steam's discover list");
+        const games = parseSteamResultsJson(await response.text());
+        if (!games) break;
+        readAny = true;
+        const before = found.size;
+        await add(games);
+        if (found.size === before && start > 0) break;
+      } catch (e) {
+        console.warn("Steam's discover endpoint failed:", e);
+        break;
+      }
+    }
+
+    // Fallback: the plain search pages, stopping when a page adds nothing new.
+    if (!readAny) {
+      for (let page = 1; page <= STEAM_DISCOVER_PAGES && found.size < STEAM_DISCOVER_LIMIT; page++) {
+        try {
+          const response = assertStoreOk(await this.fetchStore(steamDiscoverUrl(kind, page), { credentials: "include" }), "Steam's discover list");
+          const games = parseSteamFreeGames(await response.text());
+          if (!games) {
+            if (page === 1) return null;
+            break;
+          }
+          const before = found.size;
+          await add(games);
+          if (page > 1 && found.size === before) break;
+        } catch (e) {
+          console.warn("Steam's discover list failed:", e);
           if (page === 1) return null;
           break;
         }
-        if (page === 1) owned = await this.loadSteamOwnedApps();
-        for (const { claimed, ...game } of markSteamOwned(games, owned ?? new Set())) {
-          if (!claimed) found.set(game.link, game);
-        }
-      } catch (e) {
-        console.warn("Steam's discover list failed:", e);
-        // A later page failing keeps what was already read.
-        if (page === 1) return null;
-        break;
       }
     }
     return [...found.values()].slice(0, STEAM_DISCOVER_LIMIT);

@@ -21,6 +21,24 @@ export function steamDiscoverUrl(kind: SteamDiscoverKind, page: number = 1): str
     return `https://store.steampowered.com/search/?maxprice=free&category1=998&ndl=1${order}&page=${page}`;
 }
 
+// Fork: Steam's own results endpoint (what its infinite scroll calls). Unlike
+// /search/?page=N it honours the offset, and returns JSON with the rows as HTML.
+export function steamDiscoverResultsUrl(kind: SteamDiscoverKind, start: number, count: number): string {
+    const order = kind === "new" ? "&sort_by=Released_DESC" : "&filter=topsellers";
+    return `https://store.steampowered.com/search/results/?query=&start=${start}&count=${count}&dynamic_data=&maxprice=free&category1=998&ndl=1${order}&infinite=1`;
+}
+
+// The endpoint's rows wrapped so parseSteamFreeGames reads them like a page.
+export function parseSteamResultsJson(body: string): FreeGame[] | null {
+    try {
+        const data = JSON.parse(body) as { results_html?: unknown };
+        if (typeof data.results_html !== "string") return null;
+        return parseSteamFreeGames(`<div id="search_result_container">${data.results_html}</div>`);
+    } catch {
+        return null;
+    }
+}
+
 // The service worker has no DOM, so the fetched page is read with the same
 // header selectors steam.content.ts uses on a live one.
 export function parseSteamLoginState(html: string): LoginState {
