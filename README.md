@@ -53,7 +53,7 @@ Jogos sempre gratuitos da Steam (como Dota 2 ou CS2) **não podem ser adicionado
 
 ## 💬 Comunidade e contato
 
-- GitHub: [BodhiBlark](https://github.com/KinquilhariaNerd)
+- GitHub: [KinquilhariaNerd](https://github.com/KinquilhariaNerd)
 - Discord: [grupo Dog Soldiers](https://discord.gg/n2edYHScw)
 
 ## 📄 Licença e créditos
