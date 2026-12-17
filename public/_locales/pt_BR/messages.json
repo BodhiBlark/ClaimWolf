@@ -849,5 +849,11 @@
   },
   "historyEmpty": {
     "message": "Nada no histórico ainda."
+  },
+  "historyGot": {
+    "message": "Peguei esse"
+  },
+  "historyGotDone": {
+    "message": "No histórico ✓"
   }
 }

@@ -1,4 +1,7 @@
 import {useState} from "react";
+import {FreeGame} from "@/entrypoints/types/freeGame.ts";
+import {Platforms} from "@/entrypoints/enums/platforms.ts";
+import GameCard from "@/entrypoints/components/GameCard.tsx";
 import {setStorageItem, useStorageValue} from "@/entrypoints/hooks/useStorage.ts";
 import {CLAIMED_HISTORY_KEY, claimedHistoryText, readClaimedHistory} from "@/entrypoints/utils/claimedHistory.ts";
 import {formatLocale, t} from "@/entrypoints/utils/i18n.ts";
@@ -47,12 +50,18 @@ function HistoryList() {
                 <a href="#" onClick={(e) => { e.preventDefault(); void copyAll(); }}>{copied ? t("claimedCopied") : t("claimedCopyAll")}</a>
                 <a href="#" onClick={(e) => { e.preventDefault(); void clearAll(); }}>{confirmClear ? t("claimedClearConfirm") : t("claimedClear")}</a>
             </footer>
-            <div className="history-lines">
-                {history.map((r) => (
-                    <p className="hint" style={{margin: "0 0 6px"}} key={`${r.platform}|${r.title}|${r.at}`}>
-                        {new Date(r.at).toLocaleString(formatLocale(), {dateStyle: "short", timeStyle: "short"})} · {r.platform} · {r.title}
-                    </p>
-                ))}
+            <div className="game-list">
+                {history.map((record) => {
+                    const when = new Date(record.at).toLocaleString(formatLocale(), {dateStyle: "short", timeStyle: "short"});
+                    const game: FreeGame = {
+                        title: record.title,
+                        platform: record.platform as Platforms,
+                        link: record.link,
+                        img: record.img,
+                        description: t("claimedOn", when),
+                    };
+                    return <GameCard game={game} key={`${record.platform}|${record.title}|${record.at}`}/>;
+                })}
             </div>
         </div>
     );

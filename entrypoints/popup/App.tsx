@@ -2,7 +2,6 @@ import './App.css';
 import {useEffect} from "react";
 import {markBadgeSeen} from "@/entrypoints/utils/runResult.ts";
 import {useStorage} from "@/entrypoints/hooks/useStorage.ts";
-import ClaimedList from "@/entrypoints/components/ClaimedList.tsx";
 import GamesList from "@/entrypoints/components/GamesList.tsx";
 import {ActiveTabs} from "@/entrypoints/enums/activeTabs.ts";
 import Settings from "@/entrypoints/components/Settings.tsx";
@@ -23,7 +22,9 @@ import {cardImageUrl} from "@/entrypoints/utils/cardImage.ts";
 import {t, tPlural} from "@/entrypoints/utils/i18n.ts";
 
 function App() {
-    const [activeTab, setActiveTab] = useStorage<ActiveTabs>("activeTab", ActiveTabs.MAIN);
+    const [storedTab, setActiveTab] = useStorage<ActiveTabs>("activeTab", ActiveTabs.FREE_GAMES);
+    // A tab that no longer exists (the old "Claimed games") opens Free Games.
+    const activeTab = Object.values(ActiveTabs).includes(storedTab) ? storedTab : ActiveTabs.FREE_GAMES;
     const {choice, claimedCount, answered} = usePromptChoice();
     // Read here for both tabs: what's new is decided once, as the popup opens.
     const freeGames = useCurrentGames();
@@ -57,20 +58,12 @@ function App() {
             {choice === 'sponsor' && <SponsorMilestonePrompt claimedCount={claimedCount} onAnswered={answered}/>}
             <SignInNotice/>
             <nav className="tabs" aria-label={t("tabsLabel")}>
-                <button type="button" onClick={() => setActiveTab(ActiveTabs.MAIN)}
-                        className={activeTab === ActiveTabs.MAIN ? 'active' : ''}
-                        aria-current={activeTab === ActiveTabs.MAIN ? 'page' : undefined}>{t("settingsTab")}
-                </button>
                 <button type="button" onClick={() => setActiveTab(ActiveTabs.FREE_GAMES)}
                         className={activeTab === ActiveTabs.FREE_GAMES ? 'active' : ''}
                         aria-current={activeTab === ActiveTabs.FREE_GAMES ? 'page' : undefined}
                         aria-label={tabNewCount > 0 ? `${t("freeGamesTab")}, ${tPlural("newGamesCount", tabNewCount)}` : undefined}>
                     {t("freeGamesTab")}
                     {tabNewCount > 0 && <span className="tab-count">{tabNewCount}</span>}
-                </button>
-                <button type="button" onClick={() => setActiveTab(ActiveTabs.CLAIMED)}
-                        className={activeTab === ActiveTabs.CLAIMED ? 'active' : ''}
-                        aria-current={activeTab === ActiveTabs.CLAIMED ? 'page' : undefined}>{t("claimedTab")}
                 </button>
                 <button type="button" onClick={() => setActiveTab(ActiveTabs.F2P)}
                         className={activeTab === ActiveTabs.F2P ? 'active' : ''}
@@ -80,10 +73,13 @@ function App() {
                         className={activeTab === ActiveTabs.HISTORY ? 'active' : ''}
                         aria-current={activeTab === ActiveTabs.HISTORY ? 'page' : undefined}>{t("historyTab")}
                 </button>
+                <button type="button" onClick={() => setActiveTab(ActiveTabs.MAIN)}
+                        className={activeTab === ActiveTabs.MAIN ? 'active' : ''}
+                        aria-current={activeTab === ActiveTabs.MAIN ? 'page' : undefined}>{t("settingsTab")}
+                </button>
             </nav>
             {activeTab === ActiveTabs.MAIN && <Settings newGamesCount={newGames.count}/>}
             {activeTab === ActiveTabs.FREE_GAMES && <GamesList freeGames={freeGames} newGames={newGames}/>}
-            {activeTab === ActiveTabs.CLAIMED && <ClaimedList/>}
             {activeTab === ActiveTabs.F2P && <SteamDiscover/>}
             {activeTab === ActiveTabs.HISTORY && <HistoryList/>}
             <Footer/>

@@ -825,5 +825,11 @@
   },
   "historyEmpty": {
     "message": "Nothing in the history yet."
+  },
+  "historyGot": {
+    "message": "I got this"
+  },
+  "historyGotDone": {
+    "message": "In history ✓"
   }
 }

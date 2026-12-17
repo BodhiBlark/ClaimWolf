@@ -1088,6 +1088,17 @@ export const background = {
         link: listed?.link ?? tabUrl,
         img: listed?.img ?? img,
       });
+    } else if (request.action === "addToHistory") {
+      // Fork: the user marks a free-to-play or itch.io game as taken; those aren't claimed by the extension.
+      const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+      const link = str(request.data?.link);
+      if (!/^https:\/\//.test(link)) return;
+      await appendClaimed({
+        title: str(request.data?.title),
+        platform: str(request.data?.platform) || "Other",
+        link,
+        img: str(request.data?.img),
+      });
     } else if (request.action === "recheckLogins") {
       await this.recheckLogins();
     } else if (request.action === "steamDiscover") {
