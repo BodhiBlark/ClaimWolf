@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {CardImage} from "@/entrypoints/components/GameCard.tsx";
-import GotItButton from "@/entrypoints/components/GotItButton.tsx";
+import F2pAddButton from "@/entrypoints/components/F2pAddButton.tsx";
 import {t} from "@/entrypoints/utils/i18n.ts";
 import type {FreeGame} from "@/entrypoints/types/freeGame.ts";
 import type {SteamDiscoverKind} from "@/entrypoints/utils/steamGames.ts";
@@ -70,7 +70,7 @@ function SteamDiscover() {
                                     <p className="game-meta">Steam · Free-to-play</p>
                                 </div>
                             </a>
-                            <GotItButton title={game.title} platform="Steam (free-to-play)" link={game.link} img={game.img}/>
+                            <F2pAddButton title={game.title} link={game.link} img={game.img}/>
                         </div>
                     ))}
                 </div>

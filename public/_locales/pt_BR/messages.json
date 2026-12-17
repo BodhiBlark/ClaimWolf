@@ -855,5 +855,14 @@
   },
   "historyGotDone": {
     "message": "No histórico ✓"
+  },
+  "f2pAdd": {
+    "message": "Adicionar"
+  },
+  "f2pAdding": {
+    "message": "Adicionando…"
+  },
+  "f2pNotConfirmed": {
+    "message": "Não confirmado"
   }
 }

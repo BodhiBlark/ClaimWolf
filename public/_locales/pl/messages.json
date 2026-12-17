@@ -903,5 +903,14 @@
   },
   "historyGotDone": {
     "message": "In history ✓"
+  },
+  "f2pAdd": {
+    "message": "Add"
+  },
+  "f2pAdding": {
+    "message": "Adding…"
+  },
+  "f2pNotConfirmed": {
+    "message": "Not confirmed"
   }
 }

@@ -1099,6 +1099,33 @@ export const background = {
         link,
         img: str(request.data?.img),
       });
+    } else if (request.action === "addSteamF2p") {
+      // Fork: a free-to-play game can't be added from the web store (it has no free
+      // package there), so the Steam client is asked to install it, which adds it
+      // to the account. It joins the history only once the account lists it.
+      const link = typeof request.data?.link === "string" ? request.data.link : "";
+      const appId = Number(link.match(/^https:\/\/store\.steampowered\.com\/app\/(\d+)/)?.[1]);
+      if (!Number.isInteger(appId) || appId <= 0) return { status: "failed" };
+      try {
+        await browser.tabs.create({ url: `steam://install/${appId}`, active: false });
+      } catch (e) {
+        console.warn("Opening the Steam client failed:", e);
+        return { status: "failed" };
+      }
+      for (let attempt = 0; attempt < 18; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+        const owned = await this.loadSteamOwnedApps();
+        if (owned?.has(appId)) {
+          await appendClaimed({
+            title: String(request.data?.title ?? "").trim(),
+            platform: "Steam (free-to-play)",
+            link,
+            img: typeof request.data?.img === "string" ? request.data.img : "",
+          });
+          return { status: "owned" };
+        }
+      }
+      return { status: "unconfirmed" };
     } else if (request.action === "recheckLogins") {
       await this.recheckLogins();
     } else if (request.action === "steamDiscover") {
