@@ -1,0 +1,47 @@
+// Fork: a free-to-play game's page has an "Add to Library" button (seen live,
+// Dec 17 2026: "Adicionar à biblioteca" next to "Jogar"). This clicks it in the
+// page's MAIN world, as the user would. It is serialised by executeScript, so it
+// must stay self-contained (no references to module scope).
+//
+// Gives back what it did, as text for the activity log: whether a button was
+// found and clicked, and when none was, the page's buttons so the log shows what
+// the page offers.
+export async function clickAddToLibraryInMainWorld(): Promise<{ clicked: boolean; info: string }> {
+  const wanted = /(adicionar|add|a[ñn]adir|ajouter|hinzuf[üu]gen|aggiungi|dodaj|添加|新增).{0,25}(biblioteca|library|bibliothèque|bibliothek|libreria|bibliotek|库|庫|conta|account|cuenta|compte|konto)|(biblioteca|library|bibliothèque|bibliothek).{0,25}(hinzuf|add)/i;
+  const clickable = "a, button, input[type=button], input[type=submit], [role=button], .btn_green_steamui, .btn_blue_steamui, .btn_addtocart";
+
+  const find = (): Element | null => {
+    // By address or handler first: the same call Steam's own buttons make.
+    const byCall = document.querySelector(
+      'a[href*="addfreelicense" i], a[href*="AddFreeLicense" i], [onclick*="AddFreeLicense" i], [onclick*="addfreelicense" i]',
+    );
+    if (byCall) return byCall;
+    // Then by the label, on the smallest element that carries it.
+    const labelled = [...document.querySelectorAll("a, button, span, div, input")].filter((el) => {
+      const text = ((el as HTMLInputElement).value || el.textContent || "").trim();
+      if (!text || text.length > 60 || !wanted.test(text)) return false;
+      return ![...el.children].some((child) => wanted.test((child.textContent || "").trim()));
+    });
+    return labelled[0] ?? null;
+  };
+
+  let target: Element | null = null;
+  for (let i = 0; i < 24 && !target; i++) {
+    target = find();
+    if (!target) await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+
+  if (!target) {
+    const seen = [...document.querySelectorAll(clickable)]
+      .map((el) => ((el as HTMLInputElement).value || el.textContent || "").trim().replace(/\s+/g, " "))
+      .filter((text) => text && text.length < 40)
+      .slice(0, 12);
+    return { clicked: false, info: `no add-to-library button; buttons: ${seen.join(" | ")}` };
+  }
+
+  const control = (target.closest(clickable) ?? target) as HTMLElement;
+  const html = control.outerHTML.replace(/\s+/g, " ").slice(0, 220);
+  control.scrollIntoView({ block: "center" });
+  control.click();
+  return { clicked: true, info: `clicked ${html}` };
+}

@@ -174,6 +174,7 @@ import {
   recordHealthError,
   recordHealthOk,
 } from "@/entrypoints/utils/health.ts";
+import {clickAddToLibraryInMainWorld} from "@/entrypoints/utils/steamAddToLibrary.ts";
 import {logActivity, logError, pageAddress} from "@/entrypoints/utils/activityLog.ts";
 import {scrubText} from "@/entrypoints/utils/diagnosticText.ts";
 import {t} from "@/entrypoints/utils/i18n.ts";
@@ -1100,32 +1101,54 @@ export const background = {
         img: str(request.data?.img),
       });
     } else if (request.action === "addSteamF2p") {
-      // Fork: a free-to-play game can't be added from the web store (it has no free
-      // package there), so the Steam client is asked to install it, which adds it
-      // to the account. It joins the history only once the account lists it.
+      // Fork: opens the game's page and clicks its "Add to Library" button, then waits
+      // for the account to list the game. It joins the history only once it does.
       const link = typeof request.data?.link === "string" ? request.data.link : "";
       const appId = Number(link.match(/^https:\/\/store\.steampowered\.com\/app\/(\d+)/)?.[1]);
       if (!Number.isInteger(appId) || appId <= 0) return { status: "failed" };
+      const owned = await this.loadSteamOwnedApps();
+      if (owned?.has(appId)) return { status: "owned" };
+      let tabId: number | undefined;
       try {
-        await browser.tabs.create({ url: `steam://install/${appId}`, active: false });
-      } catch (e) {
-        console.warn("Opening the Steam client failed:", e);
-        return { status: "failed" };
-      }
-      for (let attempt = 0; attempt < 18; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 5000));
-        const owned = await this.loadSteamOwnedApps();
-        if (owned?.has(appId)) {
-          await appendClaimed({
-            title: String(request.data?.title ?? "").trim(),
-            platform: "Steam (free-to-play)",
-            link,
-            img: typeof request.data?.img === "string" ? request.data.img : "",
-          });
-          return { status: "owned" };
+        const tab = await browser.tabs.create({ url: link, active: false });
+        tabId = tab.id;
+        if (tabId === undefined) return { status: "failed" };
+        await this.waitForTabToLoad(tabId);
+        // An age check stands where the page should be: answered once, as in a claim tab.
+        const landed = await browser.tabs.get(tabId).then((t) => t.url ?? "", () => "");
+        if (landed.includes("/agecheck/")) {
+          await this.steamPassAgeCheck(tabId).catch(() => undefined);
+          await this.wait(2500);
+          await this.waitForTabToLoad(tabId).catch(() => undefined);
         }
+        const [injection] = await browser.scripting.executeScript({
+          target: { tabId },
+          world: "MAIN",
+          func: clickAddToLibraryInMainWorld,
+        }).catch(() => [undefined]);
+        const result = injection?.result as { clicked: boolean; info: string } | undefined;
+        await logActivity(`Steam free-to-play ${appId}: ${result?.info ?? "the click's answer was lost (the page may have moved on)"}`);
+        for (let attempt = 0; attempt < 15; attempt++) {
+          await this.wait(4000);
+          const now = await this.loadSteamOwnedApps();
+          if (now?.has(appId)) {
+            await appendClaimed({
+              title: String(request.data?.title ?? "").trim(),
+              platform: "Steam (free-to-play)",
+              link,
+              img: typeof request.data?.img === "string" ? request.data.img : "",
+            });
+            return { status: "owned" };
+          }
+        }
+        await logActivity(`Steam free-to-play ${appId}: the account didn't list the game within a minute`);
+        return { status: "unconfirmed" };
+      } catch (e) {
+        await logActivity(`Steam free-to-play ${appId} failed: ${e instanceof Error ? e.message : String(e)}`);
+        return { status: "failed" };
+      } finally {
+        if (tabId !== undefined) await browser.tabs.remove(tabId).catch(() => undefined);
       }
-      return { status: "unconfirmed" };
     } else if (request.action === "recheckLogins") {
       await this.recheckLogins();
     } else if (request.action === "steamDiscover") {
