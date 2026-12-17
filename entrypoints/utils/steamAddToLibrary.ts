@@ -27,12 +27,12 @@ export async function clickAddToLibraryInMainWorld(): Promise<{ clicked: boolean
 
   // The page's own scripts (the button's handler) are ready once parsing is done;
   // waiting for every image to load, as "complete" does, only costs time.
-  for (let i = 0; i < 40 && document.readyState === "loading"; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  for (let i = 0; i < 40 && document.readyState === "loading"; i++) await new Promise((resolve) => setTimeout(resolve, 50));
 
   let target: Element | null = null;
-  for (let i = 0; i < 24 && !target; i++) {
+  for (let i = 0; i < 100 && !target; i++) {
     target = find();
-    if (!target) await new Promise((resolve) => setTimeout(resolve, 500));
+    if (!target) await new Promise((resolve) => setTimeout(resolve, 100));
   }
 
   if (!target) {
@@ -46,20 +46,33 @@ export async function clickAddToLibraryInMainWorld(): Promise<{ clicked: boolean
   const control = (target.closest(clickable) ?? target) as HTMLElement;
   const html = control.outerHTML.replace(/\s+/g, " ").slice(0, 220);
   control.scrollIntoView({ block: "center" });
+  // Records the requests the click sends (address and method only), for the
+  // activity log: they show how the button adds the game.
+  const sent: string[] = [];
+  const realFetch = window.fetch;
+  window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    try { sent.push(`${init?.method ?? "GET"} ${String(input instanceof Request ? input.url : input).slice(0, 120)}`); } catch { /* logging only */ }
+    return realFetch.call(window, input, init);
+  } as typeof window.fetch;
+  const realOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
+    try { sent.push(`${method} ${String(url).slice(0, 120)}`); } catch { /* logging only */ }
+    return (realOpen as (...args: unknown[]) => void).call(this, method, url, ...rest);
+  } as typeof XMLHttpRequest.prototype.open;
   const clickedAt = Date.now();
   control.click();
 
   // Steam answers with a dialog: "<game> was added to your account and is in your
   // Library". Its appearance is the confirmation.
   const added = /(adicionado|added|a[ñn]adido|ajout[ée]|hinzugef[üu]gt|aggiunto|dodan|已添加|已新增).{0,30}(conta|account|cuenta|compte|konto|account|帐户|帳戶)|(conta|account|cuenta|compte|konto).{0,30}(adicionado|added|a[ñn]adido|ajout[ée]|hinzugef[üu]gt|aggiunto)/i;
-  for (let i = 0; i < 32; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
+  for (let i = 0; i < 80; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
     const dialogs = [...document.querySelectorAll(".newmodal, .newmodal_content, .modal_box, [role=dialog], [class*=modal]")];
     if (dialogs.some((el) => added.test((el.textContent || "").replace(/\s+/g, " ")))) {
-      return { clicked: true, confirmed: true, elapsedMs: Date.now() - clickedAt, info: `added (dialog shown); clicked ${html}` };
+      return { clicked: true, confirmed: true, elapsedMs: Date.now() - clickedAt, info: `added (dialog shown); requests: ${sent.join(" ; ") || "none seen"}; clicked ${html}` };
     }
   }
-  return { clicked: true, confirmed: false, elapsedMs: Date.now() - clickedAt, info: `clicked, no confirmation dialog; ${html}` };
+  return { clicked: true, confirmed: false, elapsedMs: Date.now() - clickedAt, info: `clicked, no confirmation dialog; requests: ${sent.join(" ; ") || "none seen"}; ${html}` };
 }
 
 // Runs in the page's MAIN world after the click: what the page shows now.
