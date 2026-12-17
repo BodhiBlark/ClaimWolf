@@ -1129,7 +1129,7 @@ export const background = {
         const result = injection?.result as { clicked: boolean; info: string } | undefined;
         await logActivity(`Steam free-to-play ${appId}: ${result?.info ?? "the click's answer was lost (the page may have moved on)"}`);
         // The click is sent at once; the tab only has to stay long enough for Steam to
-        // answer, so it closes after a few seconds whatever happens. The page's own state
+        // answer, so it closes two seconds after the click whatever happens. The page's own state
         // (its button goes, or it says the game is on the account) confirms it early; the
         // account's list, which lags, is checked after the tab is gone.
         const sawButton = result?.clicked === true;
@@ -1142,8 +1142,9 @@ export const background = {
           });
         };
         let confirmed = false;
-        for (let attempt = 0; attempt < 3 && !confirmed; attempt++) {
-          await this.wait(2500);
+        {
+          // Two seconds is enough for Steam to take the request; then one look at the page.
+          await this.wait(2000);
           const [state] = await browser.scripting.executeScript({
             target: { tabId },
             world: "MAIN",
