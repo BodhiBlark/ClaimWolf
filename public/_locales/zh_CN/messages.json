@@ -752,20 +752,6 @@
     "message": "运作方式",
     "description": "Link on the welcome card to the setup page on the website. Shares a row with the buttons: keep it short."
   },
-  "steamF2pSwitch": {
-    "message": "Also claim free-to-play games",
-    "description": "Settings, under Steam: label of the switch that also claims free-to-play games."
-  },
-  "steamF2pHint": {
-    "message": "Adds Steam's always-free games you don't own yet to your library, up to $COUNT$ per check.",
-    "description": "Hint under the free-to-play switch. $COUNT$ is the maximum number of games added per check.",
-    "placeholders": {
-      "count": {
-        "content": "$1",
-        "example": "10"
-      }
-    }
-  },
   "frequencyEveryMinute": {
     "message": "Every minute"
   },
@@ -827,5 +813,44 @@
         "content": "$1"
       }
     }
+  },
+  "claimedCopyAll": {
+    "message": "Copy all"
+  },
+  "claimedCopied": {
+    "message": "Copied!"
+  },
+  "claimedClear": {
+    "message": "Clear history"
+  },
+  "claimedClearConfirm": {
+    "message": "Click again to erase"
+  },
+  "claimedCleared": {
+    "message": "History cleared"
+  },
+  "historyTab": {
+    "message": "History"
+  },
+  "historyEmpty": {
+    "message": "Nothing in the history yet."
+  },
+  "historyGot": {
+    "message": "I got this"
+  },
+  "historyGotDone": {
+    "message": "已在库中 ✓"
+  },
+  "f2pAdd": {
+    "message": "Add"
+  },
+  "f2pAdding": {
+    "message": "Adding…"
+  },
+  "f2pNotConfirmed": {
+    "message": "Not confirmed"
+  },
+  "f2pRefused": {
+    "message": "Steam 拒绝添加"
   }
 }
