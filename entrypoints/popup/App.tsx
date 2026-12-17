@@ -13,6 +13,7 @@ import SponsorMilestonePrompt from "@/entrypoints/components/SponsorMilestonePro
 import WelcomeCard from "@/entrypoints/components/WelcomeCard.tsx";
 import WhatsNewCard from "@/entrypoints/components/WhatsNewCard.tsx";
 import SignInNotice from "@/entrypoints/components/SignInNotice.tsx";
+import HistoryList from "@/entrypoints/components/HistoryList.tsx";
 import SteamDiscover from "@/entrypoints/components/SteamDiscover.tsx";
 import {usePromptChoice} from "@/entrypoints/hooks/usePromptChoice.ts";
 import {useCurrentGames} from "@/entrypoints/hooks/useCurrentGames.ts";
@@ -75,11 +76,16 @@ function App() {
                         className={activeTab === ActiveTabs.F2P ? 'active' : ''}
                         aria-current={activeTab === ActiveTabs.F2P ? 'page' : undefined}>{t("f2pTab")}
                 </button>
+                <button type="button" onClick={() => setActiveTab(ActiveTabs.HISTORY)}
+                        className={activeTab === ActiveTabs.HISTORY ? 'active' : ''}
+                        aria-current={activeTab === ActiveTabs.HISTORY ? 'page' : undefined}>{t("historyTab")}
+                </button>
             </nav>
             {activeTab === ActiveTabs.MAIN && <Settings newGamesCount={newGames.count}/>}
             {activeTab === ActiveTabs.FREE_GAMES && <GamesList freeGames={freeGames} newGames={newGames}/>}
             {activeTab === ActiveTabs.CLAIMED && <ClaimedList/>}
             {activeTab === ActiveTabs.F2P && <SteamDiscover/>}
+            {activeTab === ActiveTabs.HISTORY && <HistoryList/>}
             <Footer/>
         </div>
     );

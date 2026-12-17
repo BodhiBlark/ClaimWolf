@@ -891,5 +891,11 @@
   },
   "claimedCleared": {
     "message": "History cleared"
+  },
+  "historyTab": {
+    "message": "History"
+  },
+  "historyEmpty": {
+    "message": "Nothing in the history yet."
   }
 }

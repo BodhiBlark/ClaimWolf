@@ -843,5 +843,11 @@
   },
   "claimedCleared": {
     "message": "Histórico apagado"
+  },
+  "historyTab": {
+    "message": "Histórico"
+  },
+  "historyEmpty": {
+    "message": "Nada no histórico ainda."
   }
 }
