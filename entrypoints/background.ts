@@ -1128,13 +1128,22 @@ export const background = {
         }).catch(() => [undefined]);
         const result = injection?.result as { clicked: boolean; info: string } | undefined;
         await logActivity(`Steam free-to-play ${appId}: ${result?.info ?? "the click's answer was lost (the page may have moved on)"}`);
-        // The page answers within seconds (its button goes, or it says the game is on
-        // the account); the account's own list can lag for much longer. The tab closes
-        // as soon as one of them says so, or after about 25 seconds.
+        // The click is sent at once; the tab only has to stay long enough for Steam to
+        // answer, so it closes after a few seconds whatever happens. The page's own state
+        // (its button goes, or it says the game is on the account) confirms it early; the
+        // account's list, which lags, is checked after the tab is gone.
         const sawButton = result?.clicked === true;
-        for (let attempt = 0; attempt < 10; attempt++) {
+        const record = async () => {
+          await appendClaimed({
+            title: String(request.data?.title ?? "").trim(),
+            platform: "Steam (free-to-play)",
+            link,
+            img: typeof request.data?.img === "string" ? request.data.img : "",
+          });
+        };
+        let confirmed = false;
+        for (let attempt = 0; attempt < 3 && !confirmed; attempt++) {
           await this.wait(2500);
-          let added = false;
           const [state] = await browser.scripting.executeScript({
             target: { tabId },
             world: "MAIN",
@@ -1142,16 +1151,19 @@ export const background = {
           }).catch(() => [undefined]);
           if (state?.result) {
             const { hasButton, owned } = state.result as { hasButton: boolean; owned: boolean };
-            added = owned || (sawButton && !hasButton);
+            confirmed = owned || (sawButton && !hasButton);
           }
-          if (!added && (await this.loadSteamOwnedApps())?.has(appId)) added = true;
-          if (added) {
-            await appendClaimed({
-              title: String(request.data?.title ?? "").trim(),
-              platform: "Steam (free-to-play)",
-              link,
-              img: typeof request.data?.img === "string" ? request.data.img : "",
-            });
+        }
+        await browser.tabs.remove(tabId).catch(() => undefined);
+        tabId = undefined;
+        if (confirmed) {
+          await record();
+          return { status: "owned" };
+        }
+        for (let attempt = 0; attempt < 12; attempt++) {
+          await this.wait(5000);
+          if ((await this.loadSteamOwnedApps())?.has(appId)) {
+            await record();
             return { status: "owned" };
           }
         }
