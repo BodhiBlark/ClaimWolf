@@ -5,7 +5,7 @@ import {Platforms} from "@/entrypoints/enums/platforms.ts";
 // Fork: everything the extension has claimed, newest first. Written by the
 // background only (one writer, so two claim tabs can't overwrite each other).
 export const CLAIMED_HISTORY_KEY = "claimedHistory";
-export const MAX_CLAIMED_HISTORY = 500;
+export const MAX_CLAIMED_HISTORY = 2000;
 
 export type ClaimedRecord = {
     title: string;
@@ -79,4 +79,15 @@ export function cleanPageTitle(title: string): string {
         .replace(/\s*[|\-–—]\s*(Epic Games Store|GOG\.COM|IndieGala.*|Prime Gaming|Steam)$/i, "")
         .replace(/^Buy /i, "")
         .trim();
+}
+
+// Fork: the whole history as plain text, one game per line, for "Copy all".
+export function claimedHistoryText(history: ClaimedRecord[]): string {
+    return history
+        .map((r) => {
+            const when = new Date(r.at);
+            const date = Number.isNaN(when.getTime()) ? r.at : when.toLocaleString("pt-BR", {dateStyle: "short", timeStyle: "short"});
+            return [date, r.platform, r.title, r.link].filter(Boolean).join(" | ");
+        })
+        .join("\n");
 }

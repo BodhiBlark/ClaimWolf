@@ -9,6 +9,39 @@ export interface ItchGame {
     link: string;
     // Unix seconds.
     endsAt: number;
+    // The game's cover, when the list carries one.
+    img: string;
+}
+
+// The list is a third party's and its keys aren't fixed here, so the cover is
+// looked for: a known key first, then any text in the entry that is an image
+// address on itch.io's own image hosts. Anything else is ignored.
+const COVER_KEYS = ["cover_image", "cover_url", "cover", "image", "image_url", "img", "thumbnail", "thumb", "banner"];
+
+function isItchImage(value: unknown): value is string {
+    if (typeof value !== "string") return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && (url.hostname.endsWith(".itch.zone") || url.hostname.endsWith(".itch.io"))
+            && /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url.pathname + url.search);
+    } catch {
+        return false;
+    }
+}
+
+export function findItchCover(entry: Record<string, unknown>): string {
+    for (const key of COVER_KEYS) {
+        if (isItchImage(entry[key])) return entry[key] as string;
+    }
+    for (const value of Object.values(entry)) {
+        if (isItchImage(value)) return value;
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+            for (const inner of Object.values(value as Record<string, unknown>)) {
+                if (isItchImage(inner)) return inner;
+            }
+        }
+    }
+    return "";
 }
 
 // Only real itch.io pages: the list comes from a third party.
@@ -29,15 +62,16 @@ export function parseItchSales(data: unknown, now: number = Date.now()): ItchGam
     const seconds = now / 1000;
     const found: (ItchGame & {startedAt: number})[] = [];
     for (const entry of data) {
-        const {name, url, claimable, sales} = (entry ?? {}) as Record<string, unknown>;
+        const record = (entry ?? {}) as Record<string, unknown>;
+        const {name, url, claimable, sales} = record;
         if (claimable !== true || typeof name !== "string" || !isItchLink(url) || !Array.isArray(sales)) continue;
         const sale = (sales as {start?: unknown, end?: unknown}[]).find((s) =>
             typeof s?.start === "number" && typeof s.end === "number" && s.start <= seconds && seconds < s.end);
         if (!sale) continue;
-        found.push({title: name, link: url, startedAt: sale.start as number, endsAt: sale.end as number});
+        found.push({title: name, link: url, startedAt: sale.start as number, endsAt: sale.end as number, img: findItchCover(record)});
     }
     return found
         .sort((a, b) => b.startedAt - a.startedAt)
         .slice(0, ITCH_LIMIT)
-        .map(({title, link, endsAt}) => ({title, link, endsAt}));
+        .map(({title, link, endsAt, img}) => ({title, link, endsAt, img}));
 }

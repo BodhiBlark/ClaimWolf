@@ -105,3 +105,62 @@ export function registerKeyInMainWorld(): boolean {
   register();
   return true;
 }
+
+// The request the activation page's own RegisterProductKey() makes (seen in
+// public reverse-engineering of Steam's store, not yet confirmed from this
+// build's live tests): a form POST of the key and the session id. Sending it
+// from the background keeps the key off the screen, with no tab. Anything
+// unexpected returns null, and the caller falls back to the tab.
+export const STEAM_REGISTER_KEY_API = "https://store.steampowered.com/account/ajaxregisterkey/";
+
+// Steam's pages carry the session id as a page variable, not only in a cookie.
+export function parseSteamSessionId(html: string): string | null {
+  const match = html.match(/g_sessionID\s*=\s*"([^"]+)"/);
+  return match ? match[1] : null;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+// What the activation endpoint answers, checked at the boundary. Null when the
+// shape isn't one this understands, so a changed answer falls back to the tab
+// instead of being read as a result.
+export function parseRegisterKeyResponse(data: unknown): SteamKeyResult | null {
+  const raw = asRecord(data);
+  const receipt = asRecord(raw.purchase_receipt_info);
+  if (raw.success === 1) {
+    const items = Array.isArray(receipt.line_items) ? receipt.line_items : [];
+    const products = items
+        .map((item) => asRecord(item).line_item_description)
+        .filter((name): name is string => typeof name === "string" && name.trim() !== "")
+        .map((name) => name.trim());
+    return { outcome: "activated", products, message: "" };
+  }
+  const message = [receipt.ErrorString, receipt.error_string].find(
+      (text): text is string => typeof text === "string" && text.trim() !== "",
+  )?.trim();
+  if (!message) return null;
+  return { outcome: classifySteamKeyError(message), products: [], message };
+}
+
+// Registers a key without opening a tab. Null means "couldn't tell": the
+// caller should use the tab, which is the path that has always worked.
+export async function registerSteamKeyDirect(key: string, fetchImpl: typeof fetch): Promise<SteamKeyResult | null> {
+  const page = await fetchImpl(englishSteamActivationUrl(key), { credentials: "include" });
+  if (!page.ok) return null;
+  // page.url is the address after any redirect; empty when unknown.
+  if (page.url && new URL(page.url).pathname.startsWith("/login")) {
+    return { outcome: "signed-out", products: [], message: "" };
+  }
+  const sessionId = parseSteamSessionId(await page.text());
+  if (!sessionId) return null;
+
+  const response = await fetchImpl(STEAM_REGISTER_KEY_API, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+    body: new URLSearchParams({ product_key: key, sessionid: sessionId }),
+  });
+  if (!response.ok) return null;
+  return parseRegisterKeyResponse(await response.json().catch(() => null));
+}

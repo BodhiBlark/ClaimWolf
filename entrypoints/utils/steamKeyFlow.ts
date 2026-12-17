@@ -16,6 +16,7 @@ import {
   isSteamKeyDone,
   pendingReasonKey,
   SteamKeyOutcome,
+  SteamKeyResult,
   steamActivationUrl,
 } from "@/entrypoints/utils/steamKeyActivation.ts";
 
@@ -131,6 +132,9 @@ export type KeyFlowDeps = {
   openTab: (url: string, action: string, data?: unknown) => Promise<void>;
   fetchImpl: typeof fetch;
   wait: (ms: number) => Promise<unknown>;
+  // Registers a Steam key with no tab. Null, or no such dep, means the key
+  // goes through the activation tab as before.
+  registerKey?: (key: string) => Promise<SteamKeyResult | null>;
 };
 
 const WHEEL_KEY_TITLE = "Steam key (IndieGala Wheel of Fortune)";
@@ -213,6 +217,15 @@ export async function handleGiftKeys(giftUrl: string, keys: GiftKey[], deps: Key
       addedAt: new Date().toISOString(),
       reasonKey: "pendingReasonSteamUnfinished",
     });
+    // Tried without a tab first. Its result is recorded like a tab's report.
+    const direct = await deps.registerKey?.(giftKey.key).catch((error: unknown) => {
+      console.warn("[steamKey] direct registration failed, using the tab:", error);
+      return null;
+    });
+    if (direct) {
+      if (await recordSteamKeyResult({ key: giftKey.key, title, ...direct }) === "pending") isAnyKept = true;
+      continue;
+    }
     try {
       await deps.openTab(englishSteamActivationUrl(giftKey.key), "activateSteamKey", { title });
     } catch (error: unknown) {

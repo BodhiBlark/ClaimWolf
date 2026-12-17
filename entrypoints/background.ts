@@ -12,15 +12,13 @@ import {
   parseSteamFreeGames,
   parseSteamLoginState,
   STEAM_CLAIM_ATTEMPTS_KEY,
-  STEAM_F2P_KEY,
-  STEAM_F2P_PAGES,
-  STEAM_F2P_PER_RUN,
   STEAM_DISCOVER_LIMIT,
   STEAM_GAMES_URL,
   steamDiscoverUrl,
+  steamDiscoverResultsUrl,
+  parseSteamResultsJson,
   STEAM_DISCOVER_PAGES,
   SteamDiscoverKind,
-  steamFreeToPlayUrl,
 } from "@/entrypoints/utils/steamGames.ts";
 import {
   addFreeLicenseInMainWorld,
@@ -44,7 +42,7 @@ import {
   withIndieGalaClaimStatus,
 } from "@/entrypoints/utils/indieGalaGiveaway.ts";
 import {INDIEGALA_WHEEL_URL} from "@/entrypoints/utils/indieGalaWheel.ts";
-import {registerKeyInMainWorld, STEAM_ACTIVATION_PAGE} from "@/entrypoints/utils/steamKeyActivation.ts";
+import {registerKeyInMainWorld, registerSteamKeyDirect, STEAM_ACTIVATION_PAGE} from "@/entrypoints/utils/steamKeyActivation.ts";
 import {
   collectWonSteamKeys,
   handleGiftKeys,
@@ -176,6 +174,7 @@ import {
   recordHealthError,
   recordHealthOk,
 } from "@/entrypoints/utils/health.ts";
+import {clickAddToLibraryInMainWorld, readAddToLibraryState} from "@/entrypoints/utils/steamAddToLibrary.ts";
 import {logActivity, logError, pageAddress} from "@/entrypoints/utils/activityLog.ts";
 import {scrubText} from "@/entrypoints/utils/diagnosticText.ts";
 import {t} from "@/entrypoints/utils/i18n.ts";
@@ -894,6 +893,8 @@ export const background = {
       },
       fetchImpl: (input, init) => this.fetchStore(input, init),
       wait: (ms) => this.wait(ms),
+      // No tab: the key is posted from here (see registerSteamKeyDirect).
+      registerKey: (key) => registerSteamKeyDirect(key, (input, init) => this.fetchStore(input, init)),
     };
   },
 
@@ -1090,6 +1091,94 @@ export const background = {
         link: listed?.link ?? tabUrl,
         img: listed?.img ?? img,
       });
+    } else if (request.action === "addSteamF2p") {
+      // Fork: opens the game's page and clicks its "Add to Library" button, then waits
+      // for the account to list the game. It joins the history only once it does.
+      const link = typeof request.data?.link === "string" ? request.data.link : "";
+      const appId = Number(link.match(/^https:\/\/store\.steampowered\.com\/app\/(\d+)/)?.[1]);
+      if (!Number.isInteger(appId) || appId <= 0) return { status: "failed" };
+      const owned = await this.loadSteamOwnedApps();
+      if (owned?.has(appId)) return { status: "owned" };
+      let tabId: number | undefined;
+      try {
+        const tab = await browser.tabs.create({ url: link, active: false });
+        tabId = tab.id;
+        if (tabId === undefined) return { status: "failed" };
+        // Not the whole load: the page's button is ready once it is parsed, which the
+        // script below waits for itself. Only the address has to be the store's.
+        let landed = "";
+        for (let i = 0; i < 100 && !landed.startsWith("https://store.steampowered.com/"); i++) {
+          landed = await browser.tabs.get(tabId).then((t) => t.url ?? "", () => "");
+          if (!landed.startsWith("https://store.steampowered.com/")) await this.wait(100);
+        }
+        if (landed.includes("/agecheck/")) {
+          await this.waitForTabToLoad(tabId).catch(() => undefined);
+          await this.steamPassAgeCheck(tabId).catch(() => undefined);
+          await this.wait(2500);
+          await this.waitForTabToLoad(tabId).catch(() => undefined);
+        }
+        const [injection] = await browser.scripting.executeScript({
+          target: { tabId },
+          world: "MAIN",
+          func: clickAddToLibraryInMainWorld,
+        }).catch(() => [undefined]);
+        const result = injection?.result as { clicked: boolean; confirmed: boolean; refused: boolean; elapsedMs: number; info: string } | undefined;
+        await logActivity(`Steam free-to-play ${appId}: ${result?.info ?? "the click's answer was lost (the page may have moved on)"}`);
+        // The click is sent at once; the tab only has to stay long enough for Steam to
+        // answer, so it closes as the dialog shows (or 1.5 s after the click without it). The page's own state
+        // (its button goes, or it says the game is on the account) confirms it early; the
+        // account's list, which lags, is checked after the tab is gone.
+        const sawButton = result?.clicked === true;
+        const record = async () => {
+          await appendClaimed({
+            title: String(request.data?.title ?? "").trim(),
+            platform: "Steam (free-to-play)",
+            link,
+            img: typeof request.data?.img === "string" ? request.data.img : "",
+          });
+        };
+        // Steam's refusal dialog: nothing was added, so nothing waits or records.
+        if (result?.refused === true) {
+          await browser.tabs.remove(tabId).catch(() => undefined);
+          tabId = undefined;
+          return { status: "refused" };
+        }
+        // Steam's "added to your account" dialog confirms it.
+        let confirmed = result?.confirmed === true;
+        // With the dialog shown the tab closes at once. Without it, a moment and one look.
+        if (!confirmed) {
+          await this.wait(1500);
+          const [state] = await browser.scripting.executeScript({
+            target: { tabId },
+            world: "MAIN",
+            func: readAddToLibraryState,
+          }).catch(() => [undefined]);
+          if (state?.result) {
+            const { hasButton, owned } = state.result as { hasButton: boolean; owned: boolean };
+            confirmed = owned || (sawButton && !hasButton);
+          }
+        }
+        await browser.tabs.remove(tabId).catch(() => undefined);
+        tabId = undefined;
+        if (confirmed) {
+          await record();
+          return { status: "owned" };
+        }
+        for (let attempt = 0; attempt < 12; attempt++) {
+          await this.wait(5000);
+          if ((await this.loadSteamOwnedApps())?.has(appId)) {
+            await record();
+            return { status: "owned" };
+          }
+        }
+        await logActivity(`Steam free-to-play ${appId}: the page and the account still didn't show the game as added`);
+        return { status: "unconfirmed" };
+      } catch (e) {
+        await logActivity(`Steam free-to-play ${appId} failed: ${e instanceof Error ? e.message : String(e)}`);
+        return { status: "failed" };
+      } finally {
+        if (tabId !== undefined) await browser.tabs.remove(tabId).catch(() => undefined);
+      }
     } else if (request.action === "recheckLogins") {
       await this.recheckLogins();
     } else if (request.action === "steamDiscover") {
@@ -1556,15 +1645,13 @@ export const background = {
     // here isn't proof. A real Steam tab records that.
     if (parseSteamLoginState(html) === true) await recordLoginState(Platforms.Steam, true);
 
-    const parsedOffers = parseSteamFreeGames(html);
-    const f2pEnabled = (await getStorageItem<boolean>(STEAM_F2P_KEY)) === true;
+    const parsed = parseSteamFreeGames(html);
     // The result list is there but empty: nothing is free now, so the last
     // giveaway is over and leaves the popup.
-    if (!parsedOffers && !f2pEnabled) {
+    if (!parsed) {
       await setStorageItem("steamGames", []);
       return;
     }
-    const parsed = parsedOffers ?? [];
     const currFreeGames: FreeGame[] = await getStorageItem("steamGames") || [];
     const owned = await this.loadSteamOwnedApps();
     // Without an answer the last known marks stand, rather than every game
@@ -1572,11 +1659,6 @@ export const background = {
     const gamesArr = owned
         ? markSteamOwned(parsed, owned)
         : parsed.map((game) => currFreeGames.some((g) => g?.link === game.link && g.claimed) ? { ...game, claimed: true } : game);
-    // Fork: free-to-play games the account doesn't own yet, up to a cap per run.
-    // Needs the ownership answer: without it every game would look unowned.
-    if (f2pEnabled && owned) {
-      gamesArr.push(...await this.loadSteamFreeToPlay(owned, new Set(gamesArr.map((g) => g.link))));
-    }
 
     // The whole current list, so the popup's in-library marks stay current
     // on runs that find nothing new.
@@ -1617,60 +1699,55 @@ export const background = {
     if (toClaim.length > 0) await this.claimGames(toClaim, async () => wasSignedOut || !(await isSignedOut()));
   },
 
-  // Fork: the first pages of Steam's free games, minus what the account owns
-  // and what is already listed. Never throws: a failed page only shortens the list.
-  async loadSteamFreeToPlay(owned: ReadonlySet<number>, listed: ReadonlySet<string>): Promise<FreeGame[]> {
-    const found: FreeGame[] = [];
-    const seen = new Set<string>();
-    let scanned = 0;
-    let pagesRead = 0;
-    for (let page = 1; page <= STEAM_F2P_PAGES && found.length < STEAM_F2P_PER_RUN; page++) {
-      try {
-        const response = assertStoreOk(await this.fetchStore(steamFreeToPlayUrl(page), { credentials: "include" }), "Steam's free-to-play list");
-        const games = parseSteamFreeGames(await response.text()) ?? [];
-        pagesRead++;
-        // A page that adds nothing new: the list ended, or Steam ignored the page number.
-        const fresh = games.filter((g) => !seen.has(g.link));
-        if (fresh.length === 0) break;
-        for (const game of markSteamOwned(fresh, owned)) {
-          seen.add(game.link);
-          scanned++;
-          if (game.claimed || listed.has(game.link)) continue;
-          found.push(game);
-          if (found.length >= STEAM_F2P_PER_RUN) break;
-        }
-      } catch (e) {
-        console.warn("Steam's free-to-play list failed:", e);
-        break;
-      }
-    }
-    await logActivity(`${Platforms.Steam} free-to-play: ${scanned} games looked at in ${pagesRead} pages, ${found.length} not on the account yet`);
-    return found;
-  },
-
   // Fork: the list for the popup's discover menu. Read-only: nothing is claimed.
   // Games already on the account are left out. Null when Steam can't be read.
   async loadSteamDiscover(kind: SteamDiscoverKind): Promise<FreeGame[] | null> {
     // By link, so a game Steam moves between pages isn't listed twice.
     const found = new Map<string, FreeGame>();
     let owned: Set<number> | null = null;
-    for (let page = 1; page <= STEAM_DISCOVER_PAGES && found.size < STEAM_DISCOVER_LIMIT; page++) {
+    let readAny = false;
+    const add = async (games: FreeGame[]) => {
+      if (owned === null) owned = await this.loadSteamOwnedApps();
+      for (const { claimed, ...game } of markSteamOwned(games, owned ?? new Set())) {
+        if (!claimed) found.set(game.link, game);
+      }
+    };
+
+    // First choice: Steam's results endpoint, which honours the offset.
+    const batch = 100;
+    for (let start = 0; start < batch * STEAM_DISCOVER_PAGES && found.size < STEAM_DISCOVER_LIMIT; start += batch) {
       try {
-        const response = assertStoreOk(await this.fetchStore(steamDiscoverUrl(kind, page), { credentials: "include" }), "Steam's discover list");
-        const games = parseSteamFreeGames(await response.text());
-        if (!games) {
+        const response = assertStoreOk(await this.fetchStore(steamDiscoverResultsUrl(kind, start, batch), { credentials: "include" }), "Steam's discover list");
+        const games = parseSteamResultsJson(await response.text());
+        if (!games) break;
+        readAny = true;
+        const before = found.size;
+        await add(games);
+        if (found.size === before && start > 0) break;
+      } catch (e) {
+        console.warn("Steam's discover endpoint failed:", e);
+        break;
+      }
+    }
+
+    // Fallback: the plain search pages, stopping when a page adds nothing new.
+    if (!readAny) {
+      for (let page = 1; page <= STEAM_DISCOVER_PAGES && found.size < STEAM_DISCOVER_LIMIT; page++) {
+        try {
+          const response = assertStoreOk(await this.fetchStore(steamDiscoverUrl(kind, page), { credentials: "include" }), "Steam's discover list");
+          const games = parseSteamFreeGames(await response.text());
+          if (!games) {
+            if (page === 1) return null;
+            break;
+          }
+          const before = found.size;
+          await add(games);
+          if (page > 1 && found.size === before) break;
+        } catch (e) {
+          console.warn("Steam's discover list failed:", e);
           if (page === 1) return null;
           break;
         }
-        if (page === 1) owned = await this.loadSteamOwnedApps();
-        for (const { claimed, ...game } of markSteamOwned(games, owned ?? new Set())) {
-          if (!claimed) found.set(game.link, game);
-        }
-      } catch (e) {
-        console.warn("Steam's discover list failed:", e);
-        // A later page failing keeps what was already read.
-        if (page === 1) return null;
-        break;
       }
     }
     return [...found.values()].slice(0, STEAM_DISCOVER_LIMIT);

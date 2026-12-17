@@ -9,25 +9,34 @@ export const STEAM_CLAIM_ATTEMPTS_KEY = "steamClaimAttempts";
 export const STEAM_GAMES_URL =
     "https://store.steampowered.com/search/?sort_by=Price_ASC&maxprice=free&category1=998&specials=1&ndl=1";
 
-// Fork: optional claiming of Steam's always-free (free-to-play) games.
-// Off by default; a cap per run keeps the library from being flooded.
-export const STEAM_F2P_KEY = "steamFreeToPlay";
-export const STEAM_F2P_PAGES = 16;
-export const STEAM_F2P_PER_RUN = 10;
-export function steamFreeToPlayUrl(page: number): string {
-    return `https://store.steampowered.com/search/?maxprice=free&category1=998&ndl=1&page=${page}`;
-}
-
 // Fork: the read-only "what's popular / newest free to play" menu. Same result
 // rows as above, only the ordering differs (Steam's top sellers filter, and
 // newest release first).
 export type SteamDiscoverKind = "top" | "new";
-export const STEAM_DISCOVER_LIMIT = 30;
+export const STEAM_DISCOVER_LIMIT = 50;
 // A search page holds about 25 games, and owned ones are left out.
-export const STEAM_DISCOVER_PAGES = 4;
+export const STEAM_DISCOVER_PAGES = 8;
 export function steamDiscoverUrl(kind: SteamDiscoverKind, page: number = 1): string {
     const order = kind === "new" ? "&sort_by=Released_DESC" : "&filter=topsellers";
     return `https://store.steampowered.com/search/?maxprice=free&category1=998&ndl=1${order}&page=${page}`;
+}
+
+// Fork: Steam's own results endpoint (what its infinite scroll calls). Unlike
+// /search/?page=N it honours the offset, and returns JSON with the rows as HTML.
+export function steamDiscoverResultsUrl(kind: SteamDiscoverKind, start: number, count: number): string {
+    const order = kind === "new" ? "&sort_by=Released_DESC" : "&filter=topsellers";
+    return `https://store.steampowered.com/search/results/?query=&start=${start}&count=${count}&dynamic_data=&maxprice=free&category1=998&ndl=1${order}&infinite=1`;
+}
+
+// The endpoint's rows wrapped so parseSteamFreeGames reads them like a page.
+export function parseSteamResultsJson(body: string): FreeGame[] | null {
+    try {
+        const data = JSON.parse(body) as { results_html?: unknown };
+        if (typeof data.results_html !== "string") return null;
+        return parseSteamFreeGames(`<div id="search_result_container">${data.results_html}</div>`);
+    } catch {
+        return null;
+    }
 }
 
 // The service worker has no DOM, so the fetched page is read with the same
