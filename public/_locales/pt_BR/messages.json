@@ -828,5 +828,20 @@
         "content": "$1"
       }
     }
+  },
+  "claimedCopyAll": {
+    "message": "Copiar tudo"
+  },
+  "claimedCopied": {
+    "message": "Copiado!"
+  },
+  "claimedClear": {
+    "message": "Limpar histórico"
+  },
+  "claimedClearConfirm": {
+    "message": "Clique de novo para apagar"
+  },
+  "claimedCleared": {
+    "message": "Histórico apagado"
   }
 }
