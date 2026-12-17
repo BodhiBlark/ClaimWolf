@@ -45,3 +45,17 @@ export async function clickAddToLibraryInMainWorld(): Promise<{ clicked: boolean
   control.click();
   return { clicked: true, info: `clicked ${html}` };
 }
+
+// Runs in the page's MAIN world after the click: what the page shows now.
+// "hasButton": an add-to-library button is still on it. "owned": the page says
+// the game is on the account. Self-contained, as above.
+export function readAddToLibraryState(): { hasButton: boolean; owned: boolean } {
+  const wanted = /(adicionar|add|a[ñn]adir|ajouter|hinzuf[üu]gen|aggiungi|dodaj|添加|新增).{0,25}(biblioteca|library|bibliothèque|bibliothek|libreria|bibliotek|库|庫|conta|account|cuenta|compte|konto)/i;
+  const hasButton = !![...document.querySelectorAll("a, button, span, div, input")].some((el) => {
+    const text = ((el as HTMLInputElement).value || el.textContent || "").trim();
+    if (!text || text.length > 60 || !wanted.test(text)) return false;
+    return ![...el.children].some((child) => wanted.test((child.textContent || "").trim()));
+  });
+  const owned = !!document.querySelector(".game_area_already_owned, .already_in_library");
+  return { hasButton, owned };
+}

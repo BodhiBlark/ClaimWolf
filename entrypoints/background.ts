@@ -174,7 +174,7 @@ import {
   recordHealthError,
   recordHealthOk,
 } from "@/entrypoints/utils/health.ts";
-import {clickAddToLibraryInMainWorld} from "@/entrypoints/utils/steamAddToLibrary.ts";
+import {clickAddToLibraryInMainWorld, readAddToLibraryState} from "@/entrypoints/utils/steamAddToLibrary.ts";
 import {logActivity, logError, pageAddress} from "@/entrypoints/utils/activityLog.ts";
 import {scrubText} from "@/entrypoints/utils/diagnosticText.ts";
 import {t} from "@/entrypoints/utils/i18n.ts";
@@ -1128,10 +1128,24 @@ export const background = {
         }).catch(() => [undefined]);
         const result = injection?.result as { clicked: boolean; info: string } | undefined;
         await logActivity(`Steam free-to-play ${appId}: ${result?.info ?? "the click's answer was lost (the page may have moved on)"}`);
-        for (let attempt = 0; attempt < 15; attempt++) {
-          await this.wait(4000);
-          const now = await this.loadSteamOwnedApps();
-          if (now?.has(appId)) {
+        // The page answers within seconds (its button goes, or it says the game is on
+        // the account); the account's own list can lag for much longer. The tab closes
+        // as soon as one of them says so, or after about 25 seconds.
+        const sawButton = result?.clicked === true;
+        for (let attempt = 0; attempt < 10; attempt++) {
+          await this.wait(2500);
+          let added = false;
+          const [state] = await browser.scripting.executeScript({
+            target: { tabId },
+            world: "MAIN",
+            func: readAddToLibraryState,
+          }).catch(() => [undefined]);
+          if (state?.result) {
+            const { hasButton, owned } = state.result as { hasButton: boolean; owned: boolean };
+            added = owned || (sawButton && !hasButton);
+          }
+          if (!added && (await this.loadSteamOwnedApps())?.has(appId)) added = true;
+          if (added) {
             await appendClaimed({
               title: String(request.data?.title ?? "").trim(),
               platform: "Steam (free-to-play)",
@@ -1141,7 +1155,7 @@ export const background = {
             return { status: "owned" };
           }
         }
-        await logActivity(`Steam free-to-play ${appId}: the account didn't list the game within a minute`);
+        await logActivity(`Steam free-to-play ${appId}: the page and the account still didn't show the game as added`);
         return { status: "unconfirmed" };
       } catch (e) {
         await logActivity(`Steam free-to-play ${appId} failed: ${e instanceof Error ? e.message : String(e)}`);
