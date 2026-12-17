@@ -1089,17 +1089,6 @@ export const background = {
         link: listed?.link ?? tabUrl,
         img: listed?.img ?? img,
       });
-    } else if (request.action === "addToHistory") {
-      // Fork: the user marks a free-to-play or itch.io game as taken; those aren't claimed by the extension.
-      const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-      const link = str(request.data?.link);
-      if (!/^https:\/\//.test(link)) return;
-      await appendClaimed({
-        title: str(request.data?.title),
-        platform: str(request.data?.platform) || "Other",
-        link,
-        img: str(request.data?.img),
-      });
     } else if (request.action === "addSteamF2p") {
       // Fork: opens the game's page and clicks its "Add to Library" button, then waits
       // for the account to list the game. It joins the history only once it does.
@@ -1113,10 +1102,15 @@ export const background = {
         const tab = await browser.tabs.create({ url: link, active: false });
         tabId = tab.id;
         if (tabId === undefined) return { status: "failed" };
-        await this.waitForTabToLoad(tabId);
-        // An age check stands where the page should be: answered once, as in a claim tab.
-        const landed = await browser.tabs.get(tabId).then((t) => t.url ?? "", () => "");
+        // Not the whole load: the page's button is ready once it is parsed, which the
+        // script below waits for itself. Only the address has to be the store's.
+        let landed = "";
+        for (let i = 0; i < 100 && !landed.startsWith("https://store.steampowered.com/"); i++) {
+          landed = await browser.tabs.get(tabId).then((t) => t.url ?? "", () => "");
+          if (!landed.startsWith("https://store.steampowered.com/")) await this.wait(100);
+        }
         if (landed.includes("/agecheck/")) {
+          await this.waitForTabToLoad(tabId).catch(() => undefined);
           await this.steamPassAgeCheck(tabId).catch(() => undefined);
           await this.wait(2500);
           await this.waitForTabToLoad(tabId).catch(() => undefined);
@@ -1126,7 +1120,7 @@ export const background = {
           world: "MAIN",
           func: clickAddToLibraryInMainWorld,
         }).catch(() => [undefined]);
-        const result = injection?.result as { clicked: boolean; info: string } | undefined;
+        const result = injection?.result as { clicked: boolean; confirmed: boolean; elapsedMs: number; info: string } | undefined;
         await logActivity(`Steam free-to-play ${appId}: ${result?.info ?? "the click's answer was lost (the page may have moved on)"}`);
         // The click is sent at once; the tab only has to stay long enough for Steam to
         // answer, so it closes two seconds after the click whatever happens. The page's own state
@@ -1141,9 +1135,12 @@ export const background = {
             img: typeof request.data?.img === "string" ? request.data.img : "",
           });
         };
-        let confirmed = false;
-        {
-          // Two seconds is enough for Steam to take the request; then one look at the page.
+        // Steam's "added to your account" dialog confirms it; the tab stays two seconds
+        // from the click, then closes.
+        let confirmed = result?.confirmed === true;
+        if (confirmed) await this.wait(Math.max(0, 2000 - (result?.elapsedMs ?? 0)));
+        else {
+          // No dialog seen: two seconds, then one look at the page.
           await this.wait(2000);
           const [state] = await browser.scripting.executeScript({
             target: { tabId },

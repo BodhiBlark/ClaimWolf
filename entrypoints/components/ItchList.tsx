@@ -3,7 +3,6 @@ import {useStorageValue} from "@/entrypoints/hooks/useStorage.ts";
 import {useOptionalAccess} from "@/entrypoints/hooks/useOptionalAccess.ts";
 import type {ItchGame} from "@/entrypoints/utils/itchSales.ts";
 import {formatLocale, t} from "@/entrypoints/utils/i18n.ts";
-import GotItButton from "@/entrypoints/components/GotItButton.tsx";
 import {CardImage} from "@/entrypoints/components/GameCard.tsx";
 
 // Fork: itch.io's 100% off games on the Free Games tab. Each opens its page,
@@ -45,7 +44,6 @@ function ItchList() {
                                     </p>
                                 </div>
                             </a>
-                            <GotItButton title={game.title} platform="itch.io" link={game.link} img={game.img ?? ""}/>
                         </div>
                     ))}
                 </div>
